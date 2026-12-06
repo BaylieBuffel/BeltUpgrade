@@ -51,7 +51,7 @@ jobs:
           echo "UE_DIR=$UE_DIR" >> $GITHUB_ENV
 
           # wwise-cli in PATH
-          echo "$HOME/bin" >> $GITHUB_PATH
+          echo "$HOME/Programs" >> $GITHUB_PATH
 
           # Fresh Wine prefix per run (clean state)
           export WINEPREFIX="$RUNNER_TEMP/.wine"
