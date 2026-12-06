@@ -24,101 +24,42 @@ env:
 
 jobs:
   build:
-    # Use a self-hosted runner with large disk (GitHub free runners have path length/MSVC issues)
-    # For personal use, you can use 'ubuntu-latest' but expect path-length failures
-    # See: https://github.com/actions/runner-images/issues/7890
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # Self-hosted runner on Arch Linux (baylie-arch)
+    # Pre-installed: Wine 11.23+, MSVC 17.8, UE 5.6.1-CSS, wwise-cli
+    runs-on: [self-hosted, linux, x64, modding, arch]
+    timeout-minutes: 90
 
     steps:
-      # --- System dependencies ---
-      - name: Install system dependencies
+      # --- Use pre-installed toolchain (Arch self-hosted) ---
+      - name: Setup pre-installed toolchain
         run: |
-          sudo apt update && sudo apt install -y \
-            wget build-essential zstd dos2unix \
-            gcc-multilib gcc-mingw-w64 \
-            libasound2-dev libpulse-dev libdbus-1-dev \
-            libfontconfig-dev libfreetype-dev libgnutls28-dev \
-            libgl-dev libunwind-dev libx11-dev libxcomposite-dev \
-            libxcursor-dev libxfixes-dev libxi-dev libxrandr-dev \
-            libxrender-dev libxext-dev libwayland-bin libwayland-dev \
-            libegl-dev libxkbcommon-dev libxkbregistry-dev \
-            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
-            libosmesa6-dev libsdl2-dev libudev-dev libvulkan-dev \
-            flex bison msitools perl git
-
-      # --- Wine (built from source with typelib patch for MSVC compatibility) ---
-      - name: Setup Wine
-        run: |
-          export WINE_VERSION="11.0"
-          wget -O $RUNNER_TEMP/wine_typelib.patch https://gitlab.winehq.org/wine/wine/-/merge_requests/9640.patch
-          export PATCH_HASH="$(sha256sum $RUNNER_TEMP/wine_typelib.patch | awk '{print $1}')"
-          export WINE_BUILD_ID="$WINE_VERSION-$PATCH_HASH"
-
-          if [ ! -d $RUNNER_TOOL_CACHE/wine-source-$WINE_BUILD_ID ]; then
-            git clone -b wine-$WINE_VERSION https://gitlab.winehq.org/wine/wine.git $RUNNER_TOOL_CACHE/wine-source-$WINE_BUILD_ID
-            cd $RUNNER_TOOL_CACHE/wine-source-$WINE_BUILD_ID
-            git config user.email "ci@example.com"
-            git config user.name "CI"
-            git am $RUNNER_TEMP/wine_typelib.patch
-            mkdir build && cd build
-            ../configure --enable-archs=x86_64,i386 --without-tests
-            make -j$(nproc)
+          # MSVC (adjust CACHE_HASH to match your ~/msvc/17.8-* directory)
+          # Run `ls ~/msvc/17.8-*` on the runner to get the actual hash
+          MSVC_DIR=$(ls -d ~/msvc/17.8-* 2>/dev/null | head -1)
+          if [ -z "$MSVC_DIR" ] || [ ! -d "$MSVC_DIR" ]; then
+            echo "::error::MSVC directory not found at ~/msvc/17.8-*"
+            exit 1
           fi
+          echo "UE_WINE_MSVC=$MSVC_DIR" >> $GITHUB_ENV
 
-          cd $RUNNER_TOOL_CACHE/wine-source-$WINE_BUILD_ID/build
-          sudo make install
+          # Unreal Engine
+          UE_DIR=~/unrealengine/5.6.1-CSS-3.12.1
+          if [ ! -d "$UE_DIR" ] || [ ! -f "$UE_DIR.complete" ]; then
+            echo "::error::UE directory not found at $UE_DIR"
+            exit 1
+          fi
+          echo "UE_DIR=$UE_DIR" >> $GITHUB_ENV
 
+          # wwise-cli in PATH
+          echo "$HOME/bin" >> $GITHUB_PATH
+
+          # Fresh Wine prefix per run (clean state)
           export WINEPREFIX="$RUNNER_TEMP/.wine"
-          mkdir -p $WINEPREFIX
+          mkdir -p "$WINEPREFIX"
           WINEDLLOVERRIDES="mscoree,mshtml=" wineboot -u
           wineserver -w
           echo "WINEPREFIX=$WINEPREFIX" >> $GITHUB_ENV
           echo "WINEDEBUG=-all" >> $GITHUB_ENV
-
-      # --- MSVC via msvc-wine ---
-      - name: Setup MSVC (17.8, SDK 10.0.22621)
-        run: |
-          git clone -b ue-patches https://github.com/mircearoata/msvc-wine.git $RUNNER_TEMP/msvc-wine
-
-          export MSVC_DOWNLOAD_ARGS='
-              --accept-license
-              --channel release.ltsc.17.8
-              --msvc-version 17.8
-              --sdk-version 10.0.22621
-              Microsoft.Net.4.8.SDK
-              Microsoft.VisualStudio.MinShell
-          '
-
-          CACHE_HASH=$($RUNNER_TEMP/msvc-wine/vsdownload.py --print-selection $MSVC_DOWNLOAD_ARGS | sha256sum | awk '{print $1}')
-          MSVC_DIR="$RUNNER_TOOL_CACHE/msvc/17.8-$CACHE_HASH"
-
-          if [ ! -f $MSVC_DIR.complete ]; then
-            $RUNNER_TEMP/msvc-wine/vsdownload.py \
-                --dest $MSVC_DIR \
-                --cache $RUNNER_TOOL_CACHE/msvc-download \
-                $MSVC_DOWNLOAD_ARGS
-
-            if [ ! -f $RUNNER_TOOL_CACHE/msvc-download/X64.Debuggers.And.Tools-x64_en-us.msi ]; then
-              wget -P $RUNNER_TOOL_CACHE/msvc-download https://github.com/kbandla/installers/releases/latest/download/X64.Debuggers.And.Tools-x64_en-us.msi
-            fi
-
-            msiextract -C $MSVC_DIR $RUNNER_TOOL_CACHE/msvc-download/X64.Debuggers.And.Tools-x64_en-us.msi > /dev/null
-            $RUNNER_TEMP/msvc-wine/install.sh $MSVC_DIR
-
-            cat > $MSVC_DIR/bin/x64/pdbcopy << 'EOF'
-        #!/usr/bin/env bash
-        . "$(dirname "$0")"/msvcenv.sh
-        SDKDEBUGBINDIR="$SDKBASE/Debuggers/x64"
-        "$(dirname "$0")"/wine-msvc.sh "$SDKDEBUGBINDIR/pdbcopy.exe" "$@"
-        EOF
-
-            ln -sf ./pdbcopy $MSVC_DIR/bin/x64/pdbcopy.exe
-            chmod +x $MSVC_DIR/bin/x64/pdbcopy*
-            touch $MSVC_DIR.complete
-          fi
-
-          echo "UE_WINE_MSVC=$(realpath $MSVC_DIR)" >> $GITHUB_ENV
 
       # --- Starter Project (includes SML + Wwise pre-integrated) ---
       - name: Clone SML Starter Project
@@ -146,52 +87,20 @@ jobs:
           rm -f /tmp/work/StarterProject/Mods/${{ env.MOD_NAME }}/RELEASE_NOTES.md
           rm -f /tmp/work/StarterProject/Mods/${{ env.MOD_NAME }}/NOTICE.md
 
-      # --- Unreal Engine 5.6.1-CSS (Linux Editor) ---
-      - name: Download and Setup Unreal Engine
-        env:
-          GH_TOKEN: ${{ github.token }}
+      # --- Wwise SDK integration (starter project has Authoring project) ---
+      - name: Integrate Wwise SDK
         run: |
-          UE_DIR="$RUNNER_TOOL_CACHE/unrealengine/${{ env.UE_RELEASE_TAG }}"
-          if [ ! -f $UE_DIR.complete ]; then
-            mkdir -p $UE_DIR
-            pushd $UE_DIR
-            gh release download --repo satisfactorymodding/UnrealEngine -p "UnrealEngine-CSS-Editor-Linux.tar.zst.*"
-            cat UnrealEngine-CSS-Editor-Linux.tar.zst.* | zstd -d | tar -xf -
-            rm UnrealEngine-CSS-Editor-Linux.tar.zst.*
-            ./Engine/Binaries/Linux/UnrealVersionSelector -register
-            touch $UE_DIR.complete
-            popd
-          fi
-          echo "UE_DIR=$UE_DIR" >> $GITHUB_ENV
-
-          # Tune UBT parallelism for GitHub runner (adjust if OOM)
-          mkdir -p $UE_DIR/Engine/Saved/UnrealBuildTool
-          cat > $UE_DIR/Engine/Saved/UnrealBuildTool/BuildConfiguration.xml << 'EOF'
-          <?xml version="1.0" encoding="utf-8" ?>
-          <Configuration xmlns="https://www.unrealengine.com/BuildConfiguration">
-              <BuildConfiguration>
-                  <MaxParallelActions>16</MaxParallelActions>
-              </BuildConfiguration>
-          </Configuration>
-          EOF
-
-      # --- Wwise (SDK only; starter project already has Authoring project) ---
-      - name: Download and Integrate Wwise SDK
-        run: |
-          gh release download --repo mircearoata/wwise-cli -p wwise-cli_linux_amd64 -O wwise-cli
-          chmod +x ./wwise-cli
-          ./wwise-cli download \
+          wwise-cli download \
             --sdk-version "${{ env.Wwise_SDK_VERSION }}" \
             --filter Packages=SDK \
             --filter DeploymentPlatforms=Windows_vc160 \
             --filter DeploymentPlatforms=Windows_vc170 \
             --filter DeploymentPlatforms=Linux \
             --filter DeploymentPlatforms=
-          ./wwise-cli integrate-ue \
+          wwise-cli integrate-ue \
             --integration-version "${{ env.Wwise_INTEGRATION_VERSION }}" \
             --project "/tmp/work/StarterProject/FactoryGame.uproject"
         env:
-          GH_TOKEN: ${{ github.token }}
           WWISE_EMAIL: ${{ secrets.WWISE_EMAIL }}
           WWISE_PASSWORD: ${{ secrets.WWISE_PASSWORD }}
 
