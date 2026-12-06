@@ -61,19 +61,12 @@ jobs:
           echo "WINEDEBUG=-all" >> $GITHUB_ENV
 
       # --- Starter Project (includes SML + Wwise pre-integrated) ---
+      # Check out directly to /tmp to avoid nesting inside BeltUpgrade repo
       - name: Clone SML Starter Project
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ env.STARTER_PROJECT_REPO }}
-          ref: ${{ env.STARTER_PROJECT_REF }}
-          path: StarterProject
-
-      # Move to /tmp to avoid MSVC path length limits
-      # Use rsync to avoid permission issues with .git objects
-      - name: Move Starter Project to /tmp
         run: |
           mkdir -p /tmp/work
-          rsync -a --exclude='.git' "$GITHUB_WORKSPACE/StarterProject/" /tmp/work/StarterProject/
+          git clone --depth 1 --branch ${{ env.STARTER_PROJECT_REF }} \
+            https://github.com/${{ env.STARTER_PROJECT_REPO }}.git /tmp/work/StarterProject
 
       # --- Your Mod: copy into starter project's Mods/ ---
       - name: Copy BeltUpgrade into Starter Project
