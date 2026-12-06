@@ -30,6 +30,12 @@ jobs:
     timeout-minutes: 90
 
     steps:
+      # --- Clean workspace from previous runs ---
+      - name: Clean /tmp/work
+        run: |
+          rm -rf /tmp/work
+          mkdir -p /tmp/work
+
       # --- Use pre-installed toolchain (Arch self-hosted) ---
       - name: Setup pre-installed toolchain
         run: |
