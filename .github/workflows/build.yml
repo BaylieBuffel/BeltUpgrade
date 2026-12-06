@@ -69,22 +69,25 @@ jobs:
           path: StarterProject
 
       # Move to /tmp to avoid MSVC path length limits
+      # Use rsync to avoid permission issues with .git objects
       - name: Move Starter Project to /tmp
         run: |
           mkdir -p /tmp/work
-          cp -r "$GITHUB_WORKSPACE/StarterProject" /tmp/work
+          rsync -a --exclude='.git' "$GITHUB_WORKSPACE/StarterProject/" /tmp/work/StarterProject/
 
       # --- Your Mod: copy into starter project's Mods/ ---
       - name: Copy BeltUpgrade into Starter Project
         run: |
           mkdir -p /tmp/work/StarterProject/Mods
-          cp -r "$GITHUB_WORKSPACE" /tmp/work/StarterProject/Mods/${{ env.MOD_NAME }}
-          # Remove CI configs and docs from the mod copy
-          rm -rf /tmp/work/StarterProject/Mods/${{ env.MOD_NAME }}/.github
-          rm -f /tmp/work/StarterProject/Mods/${{ env.MOD_NAME }}/BUILDING.md
-          rm -f /tmp/work/StarterProject/Mods/${{ env.MOD_NAME }}/README.md
-          rm -f /tmp/work/StarterProject/Mods/${{ env.MOD_NAME }}/RELEASE_NOTES.md
-          rm -f /tmp/work/StarterProject/Mods/${{ env.MOD_NAME }}/NOTICE.md
+          # Use rsync, exclude .git and CI files
+          rsync -a \
+            --exclude='.git' \
+            --exclude='.github' \
+            --exclude='BUILDING.md' \
+            --exclude='README.md' \
+            --exclude='RELEASE_NOTES.md' \
+            --exclude='NOTICE.md' \
+            "$GITHUB_WORKSPACE/" /tmp/work/StarterProject/Mods/${{ env.MOD_NAME }}/
 
       # --- Wwise SDK integration (starter project has Authoring project) ---
       - name: Integrate Wwise SDK
