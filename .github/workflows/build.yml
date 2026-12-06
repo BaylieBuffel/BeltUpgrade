@@ -50,8 +50,9 @@ jobs:
           fi
           echo "UE_DIR=$UE_DIR" >> $GITHUB_ENV
 
-          # wwise-cli in PATH
-          echo "$HOME/Programs" >> $GITHUB_PATH
+          # wwise-cli in PATH (~/.local/bin is already in PATH on Arch)
+          # No need to add anything if ~/.local/bin is in PATH
+          which wwise-cli || echo "::warning::wwise-cli not found in PATH"
 
           # Fresh Wine prefix per run (clean state)
           export WINEPREFIX="$RUNNER_TEMP/.wine"
