@@ -1,0 +1,29 @@
+# Belt Upgrade 1.0.0
+
+## Summary
+
+A belts-only adaptation of Bulk Upgrade/MassUpgrade for Satisfactory 1.2.5.x and SML 3.12.1.
+
+## Features
+
+- Equipable Belt Upgrade Tool with a Slate upgrade popup.
+- Upgrades a whole connected conveyor-belt run in one action.
+- Crosses splitters and mergers.
+- Stops at machines, storage, lifts, pipes, and power infrastructure.
+- Uses the vanilla in-place hologram upgrade path, preserving belt connections and items.
+- Charges the vanilla, length-scaled belt cost.
+- Refunds the old belt after a successful upgrade.
+- Checks the whole run's affordability before touching the first belt.
+- Respects `No build cost` mode.
+- Handles up to 1000 belts per click.
+- `/beltupgrade unlock` and `/beltupgrade give` development commands, alias `/beltup`.
+
+## Important notes
+
+- Single-player is the intended path. Multiplayer and dedicated servers are not claimed.
+- Back up saves before bulk-editing an important factory.
+- This is a source adaptation. It has not been compiled or runtime-tested by the maintainer of this adaptation.
+
+## Attribution
+
+Derived from Bulk Upgrade by TazzVinnie and MassUpgrade by MarcioHuser. GPLv3. See `LICENSE` and `NOTICE.md`.

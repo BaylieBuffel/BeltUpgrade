@@ -1,0 +1,237 @@
+name: Build BeltUpgrade Mod
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+# Permissions needed for downloading UE/Wwise releases
+permissions:
+  contents: read
+  packages: read
+
+env:
+  # SML 3.12.1 targets this engine version
+  UE_RELEASE_TAG: "5.6.1-CSS-3.12.1"
+  # Wwise version for SML 3.12.x
+  Wwise_SDK_VERSION: "2025.1.6.9117"
+  Wwise_INTEGRATION_VERSION: "2025.1.6.4248"
+  # Mod-specific
+  MOD_NAME: "BeltUpgrade"
+  STARTER_PROJECT_REPO: "satisfactorymodding/SatisfactoryModLoader"
+  STARTER_PROJECT_REF: "v3.12.1"
+
+jobs:
+  build:
+    # Use a self-hosted runner with large disk (GitHub free runners have path length/MSVC issues)
+    # For personal use, you can use 'ubuntu-latest' but expect path-length failures
+    # See: https://github.com/actions/runner-images/issues/7890
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      # --- System dependencies ---
+      - name: Install system dependencies
+        run: |
+          sudo apt update && sudo apt install -y \
+            wget build-essential zstd dos2unix \
+            gcc-multilib gcc-mingw-w64 \
+            libasound2-dev libpulse-dev libdbus-1-dev \
+            libfontconfig-dev libfreetype-dev libgnutls28-dev \
+            libgl-dev libunwind-dev libx11-dev libxcomposite-dev \
+            libxcursor-dev libxfixes-dev libxi-dev libxrandr-dev \
+            libxrender-dev libxext-dev libwayland-bin libwayland-dev \
+            libegl-dev libxkbcommon-dev libxkbregistry-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            libosmesa6-dev libsdl2-dev libudev-dev libvulkan-dev \
+            flex bison msitools perl git
+
+      # --- Wine (built from source with typelib patch for MSVC compatibility) ---
+      - name: Setup Wine
+        run: |
+          export WINE_VERSION="11.0"
+          wget -O $RUNNER_TEMP/wine_typelib.patch https://gitlab.winehq.org/wine/wine/-/merge_requests/9640.patch
+          export PATCH_HASH="$(sha256sum $RUNNER_TEMP/wine_typelib.patch | awk '{print $1}')"
+          export WINE_BUILD_ID="$WINE_VERSION-$PATCH_HASH"
+
+          if [ ! -d $RUNNER_TOOL_CACHE/wine-source-$WINE_BUILD_ID ]; then
+            git clone -b wine-$WINE_VERSION https://gitlab.winehq.org/wine/wine.git $RUNNER_TOOL_CACHE/wine-source-$WINE_BUILD_ID
+            cd $RUNNER_TOOL_CACHE/wine-source-$WINE_BUILD_ID
+            git config user.email "ci@example.com"
+            git config user.name "CI"
+            git am $RUNNER_TEMP/wine_typelib.patch
+            mkdir build && cd build
+            ../configure --enable-archs=x86_64,i386 --without-tests
+            make -j$(nproc)
+          fi
+
+          cd $RUNNER_TOOL_CACHE/wine-source-$WINE_BUILD_ID/build
+          sudo make install
+
+          export WINEPREFIX="$RUNNER_TEMP/.wine"
+          mkdir -p $WINEPREFIX
+          WINEDLLOVERRIDES="mscoree,mshtml=" wineboot -u
+          wineserver -w
+          echo "WINEPREFIX=$WINEPREFIX" >> $GITHUB_ENV
+          echo "WINEDEBUG=-all" >> $GITHUB_ENV
+
+      # --- MSVC via msvc-wine ---
+      - name: Setup MSVC (17.8, SDK 10.0.22621)
+        run: |
+          git clone -b ue-patches https://github.com/mircearoata/msvc-wine.git $RUNNER_TEMP/msvc-wine
+
+          export MSVC_DOWNLOAD_ARGS='
+              --accept-license
+              --channel release.ltsc.17.8
+              --msvc-version 17.8
+              --sdk-version 10.0.22621
+              Microsoft.Net.4.8.SDK
+              Microsoft.VisualStudio.MinShell
+          '
+
+          CACHE_HASH=$($RUNNER_TEMP/msvc-wine/vsdownload.py --print-selection $MSVC_DOWNLOAD_ARGS | sha256sum | awk '{print $1}')
+          MSVC_DIR="$RUNNER_TOOL_CACHE/msvc/17.8-$CACHE_HASH"
+
+          if [ ! -f $MSVC_DIR.complete ]; then
+            $RUNNER_TEMP/msvc-wine/vsdownload.py \
+                --dest $MSVC_DIR \
+                --cache $RUNNER_TOOL_CACHE/msvc-download \
+                $MSVC_DOWNLOAD_ARGS
+
+            if [ ! -f $RUNNER_TOOL_CACHE/msvc-download/X64.Debuggers.And.Tools-x64_en-us.msi ]; then
+              wget -P $RUNNER_TOOL_CACHE/msvc-download https://github.com/kbandla/installers/releases/latest/download/X64.Debuggers.And.Tools-x64_en-us.msi
+            fi
+
+            msiextract -C $MSVC_DIR $RUNNER_TOOL_CACHE/msvc-download/X64.Debuggers.And.Tools-x64_en-us.msi > /dev/null
+            $RUNNER_TEMP/msvc-wine/install.sh $MSVC_DIR
+
+            cat > $MSVC_DIR/bin/x64/pdbcopy << 'EOF'
+        #!/usr/bin/env bash
+        . "$(dirname "$0")"/msvcenv.sh
+        SDKDEBUGBINDIR="$SDKBASE/Debuggers/x64"
+        "$(dirname "$0")"/wine-msvc.sh "$SDKDEBUGBINDIR/pdbcopy.exe" "$@"
+        EOF
+
+            ln -sf ./pdbcopy $MSVC_DIR/bin/x64/pdbcopy.exe
+            chmod +x $MSVC_DIR/bin/x64/pdbcopy*
+            touch $MSVC_DIR.complete
+          fi
+
+          echo "UE_WINE_MSVC=$(realpath $MSVC_DIR)" >> $GITHUB_ENV
+
+      # --- Starter Project (includes SML + Wwise pre-integrated) ---
+      - name: Clone SML Starter Project
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.STARTER_PROJECT_REPO }}
+          ref: ${{ env.STARTER_PROJECT_REF }}
+          path: StarterProject
+
+      # Move to /tmp to avoid MSVC path length limits
+      - name: Move Starter Project to /tmp
+        run: |
+          mkdir -p /tmp/work
+          cp -r "$GITHUB_WORKSPACE/StarterProject" /tmp/work
+
+      # --- Your Mod: copy into starter project's Mods/ ---
+      - name: Copy BeltUpgrade into Starter Project
+        run: |
+          mkdir -p /tmp/work/StarterProject/Mods
+          cp -r "$GITHUB_WORKSPACE" /tmp/work/StarterProject/Mods/${{ env.MOD_NAME }}
+          # Remove CI configs and docs from the mod copy
+          rm -rf /tmp/work/StarterProject/Mods/${{ env.MOD_NAME }}/.github
+          rm -f /tmp/work/StarterProject/Mods/${{ env.MOD_NAME }}/BUILDING.md
+          rm -f /tmp/work/StarterProject/Mods/${{ env.MOD_NAME }}/README.md
+          rm -f /tmp/work/StarterProject/Mods/${{ env.MOD_NAME }}/RELEASE_NOTES.md
+          rm -f /tmp/work/StarterProject/Mods/${{ env.MOD_NAME }}/NOTICE.md
+
+      # --- Unreal Engine 5.6.1-CSS (Linux Editor) ---
+      - name: Download and Setup Unreal Engine
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          UE_DIR="$RUNNER_TOOL_CACHE/unrealengine/${{ env.UE_RELEASE_TAG }}"
+          if [ ! -f $UE_DIR.complete ]; then
+            mkdir -p $UE_DIR
+            pushd $UE_DIR
+            gh release download --repo satisfactorymodding/UnrealEngine -p "UnrealEngine-CSS-Editor-Linux.tar.zst.*"
+            cat UnrealEngine-CSS-Editor-Linux.tar.zst.* | zstd -d | tar -xf -
+            rm UnrealEngine-CSS-Editor-Linux.tar.zst.*
+            ./Engine/Binaries/Linux/UnrealVersionSelector -register
+            touch $UE_DIR.complete
+            popd
+          fi
+          echo "UE_DIR=$UE_DIR" >> $GITHUB_ENV
+
+          # Tune UBT parallelism for GitHub runner (adjust if OOM)
+          mkdir -p $UE_DIR/Engine/Saved/UnrealBuildTool
+          cat > $UE_DIR/Engine/Saved/UnrealBuildTool/BuildConfiguration.xml << 'EOF'
+          <?xml version="1.0" encoding="utf-8" ?>
+          <Configuration xmlns="https://www.unrealengine.com/BuildConfiguration">
+              <BuildConfiguration>
+                  <MaxParallelActions>16</MaxParallelActions>
+              </BuildConfiguration>
+          </Configuration>
+          EOF
+
+      # --- Wwise (SDK only; starter project already has Authoring project) ---
+      - name: Download and Integrate Wwise SDK
+        run: |
+          gh release download --repo mircearoata/wwise-cli -p wwise-cli_linux_amd64 -O wwise-cli
+          chmod +x ./wwise-cli
+          ./wwise-cli download \
+            --sdk-version "${{ env.Wwise_SDK_VERSION }}" \
+            --filter Packages=SDK \
+            --filter DeploymentPlatforms=Windows_vc160 \
+            --filter DeploymentPlatforms=Windows_vc170 \
+            --filter DeploymentPlatforms=Linux \
+            --filter DeploymentPlatforms=
+          ./wwise-cli integrate-ue \
+            --integration-version "${{ env.Wwise_INTEGRATION_VERSION }}" \
+            --project "/tmp/work/StarterProject/FactoryGame.uproject"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WWISE_EMAIL: ${{ secrets.WWISE_EMAIL }}
+          WWISE_PASSWORD: ${{ secrets.WWISE_PASSWORD }}
+
+      # --- Build Editor (Development, Linux) ---
+      - name: Build FactoryEditor (Development, Linux)
+        run: |
+          $UE_DIR/Engine/Build/BatchFiles/Linux/Build.sh FactoryEditor Linux Development -project="/tmp/work/StarterProject/FactoryGame.uproject"
+
+      # --- Package Mod with Alpakit (Windows target) ---
+      - name: Package BeltUpgrade with Alpakit
+        run: |
+          # Increase file descriptor limit for paking
+          ulimit -n 1048576
+
+          # Run Alpakit headless to package the mod for Windows
+          $UE_DIR/Engine/Binaries/Linux/UnrealEditor \
+            "/tmp/work/StarterProject/FactoryGame.uproject" \
+            -run=Alpakit \
+            -AlpakitMode=Release \
+            -AlpakitTargetPlatform=Win64 \
+            -AlpakitModName="${{ env.MOD_NAME }}" \
+            -AlpakitOutputDir="/tmp/work/StarterProject/Saved/ArchivedPlugins" \
+            -NoShaderCompile \
+            -nocompile \
+            -nullrhi
+
+      # --- Upload artifact ---
+      - name: Upload .smod artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.MOD_NAME }}-${{ github.ref_name }}
+          path: /tmp/work/StarterProject/Saved/ArchivedPlugins/${{ env.MOD_NAME }}/*.smod
+          retention-days: 30
+
+      # --- Optional: Create GitHub Release with .smod ---
+      - name: Create Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v1
+        with:
+          files: /tmp/work/StarterProject/Saved/ArchivedPlugins/${{ env.MOD_NAME }}/*.smod
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
