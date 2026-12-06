@@ -43,7 +43,7 @@ jobs:
           echo "UE_WINE_MSVC=$MSVC_DIR" >> $GITHUB_ENV
 
           # Unreal Engine
-          UE_DIR=~/unrealengine/5.6.1-CSS-3.12.1
+          UE_DIR=~/Programs/UnrealEngineCSS/
           if [ ! -d "$UE_DIR" ] || [ ! -f "$UE_DIR.complete" ]; then
             echo "::error::UE directory not found at $UE_DIR"
             exit 1
