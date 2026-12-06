@@ -54,11 +54,9 @@ jobs:
           # No need to add anything if ~/.local/bin is in PATH
           which wwise-cli || echo "::warning::wwise-cli not found in PATH"
 
-          # Fresh Wine prefix per run (clean state)
-          export WINEPREFIX="$RUNNER_TEMP/.wine"
-          mkdir -p "$WINEPREFIX"
-          WINEDLLOVERRIDES="mscoree,mshtml=" wineboot -u
-          wineserver -w
+          # Persistent Wine prefix (created once on runner at /home/baylie/.wine-ci)
+          # Avoids wineboot hang in CI and 800 lines of DLL noise
+          export WINEPREFIX=/home/baylie/.wine-ci
           echo "WINEPREFIX=$WINEPREFIX" >> $GITHUB_ENV
           echo "WINEDEBUG=-all" >> $GITHUB_ENV
 
