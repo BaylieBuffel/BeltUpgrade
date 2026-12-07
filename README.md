@@ -1,84 +1,67 @@
 # Belt Upgrade
 
-Belt Upgrade is a Satisfactory quality-of-life mod that upgrades a whole connected run of conveyor belts to another mark in one action. The run can pass through splitters and mergers. It does **not** cross machines, storage, lifts, pipes, or power infrastructure.
+**Belt Upgrade** is a belts-only GPLv3 mod for Satisfactory 1.2.5.x (build 523335) and SML 3.12.1 that mass-upgrades a connected conveyor-belt run in a single action.
 
-The mod uses the game's normal in-place upgrade path, so connections and items on the belts are kept. It charges the vanilla belt cost (scaled by belt length) and refunds the old belts, matching a normal in-place upgrade.
+## Features
 
-## Requirements
+- **Equipable tool** with a Slate-powered upgrade popup UI
+- **Whole-run upgrade**: selects an entire connected belt run and upgrades every segment at once
+- **Belt-only scope**: upgrades ConveyorBelts and crosses splitters/mergers; stops at machines, storage, lifts, pipes, and power infrastructure
+- **Vanilla upgrade path**: uses the in-place hologram `TryUpgrade`/`Construct` + `PreUpgrade_Implementation`/`Upgrade_Implementation` flow, preserving belt connections and on-belt items
+- **Vanilla material charging**: `Hologram->GetBaseCost()` × `GetDismantleRefundReturnsMultiplier()`, refunding old belts after successful upgrade
+- **Whole-run affordability check**: preflights the entire connected run before any mutation; if materials are insufficient, the popup status line surfaces the exact missing item and amount (including Dimensional Depot counts when enabled)
+- **No build cost respected**: when the player is in `No build cost` mode, materials are not charged
+- **Up to 1000 belts per click** (configurable via `MaxOperations`)
+- **Crosses splitters and mergers** safely
+- **Optional Dimensional Depot withdrawal**: an opt-in toggle in the popup. When enabled, missing target materials are withdrawn from the player's Dimensional Depot (central storage) before showing a "not enough materials" block. The error text shows combined inventory + depot counts.
+- **Development commands**: `/beltupgrade unlock` and `/beltupgrade give` (alias `/beltup`)
 
-- Satisfactory **1.2.5.2** (build **523335**)
-- Satisfactory Mod Loader (SML) **3.12.1**
-- Windows is the supported build platform. SML 3.12.1 was compiled against the 1.2.5.1 / CL 520140 headers, so the mod targets the 1.2.5.x series.
+## Installation
 
-## What it does
+### Manual install
 
-- Equip the **Belt Upgrade Tool**.
-- Aim at any conveyor belt.
-- Open the upgrade window.
-- Pick a higher belt mark.
-- Press **Upgrade**.
+1. Ensure Satisfactory 1.2.5.2 (build 523335) and SML 3.12.1 are installed
+2. Place the `BeltUpgrade` folder into:
+   - `/mnt/1tbSSD/steamapps/common/Satisfactory/FactoryGame/Mods/BeltUpgrade`
+3. Launch the game and enable the mod via SML mod menu
 
-The tool walks the connected belt run from the aimed-at belt, crossing splitters and mergers, and upgrades every eligible belt. Belts already at the target mark are skipped.
+### GitHub release
 
-### Cost handling
+Download the latest `BeltUpgrade-Windows.zip` from the [GitHub Releases page](https://github.com/BaylieBuffel/BeltUpgrade/releases) and extract it into `FactoryGame/Mods/BeltUpgrade`.
 
-For every upgraded belt the mod:
+## Usage
 
-1. Checks and removes the vanilla target-belt materials from the player's inventory.
-2. Constructs the replacement through the normal hologram upgrade path.
-3. Refunds the old belt's build materials.
-4. Destroys the old belt after the replacement is connected.
+1. Equip the **Belt Upgrade** tool
+2. Look at a conveyor belt segment belonging to a connected run
+3. Open the upgrade popup (default key or tool action)
+4. Select the target belt recipe (e.g., Mk4 upgrade from Mk1)
+5. Optionally toggle **Use Dimensional Depot** on if you want missing materials pulled from your depot
+6. Click **Upgrade** — the whole connected run is upgraded in one action
 
-Belt length is included in the cost, using the game's own belt refund/cost multiplier. `No build cost` mode is respected: no materials are charged or refunded in that mode.
+If the run cannot be afforded:
+- The status line above the **Upgrade** button displays the missing item and amount, including how many are in inventory vs. the Dimensional Depot
+- No belts are mutated
+- The same reason is logged as `Commit message:` in `FactoryGame.log`
 
-The whole run is checked for affordability before the first belt is touched, so an upgrade does not stop halfway because the player ran out of one ingredient.
+## Development commands
 
-## Install
+| Command | Description |
+|---|---|
+| `/beltupgrade unlock` | Unlocks the Belt Upgrade tool blueprint |
+| `/beltupgrade give <player>` | Gives the tool to a player |
+| `/beltup` | Alias for `/beltupgrade give` |
 
-1. Install SML 3.12.1 through the Satisfactory Mod Manager.
-2. Install the packaged `BeltUpgrade.smod` with the Mod Manager, **or** copy the `BeltUpgrade` plugin folder into the game's `FactoryGame/Mods` directory.
-3. Start the game and load a save.
+## Attribution
 
-There is no public binary in this folder. See `BUILDING.md` to compile and package the mod.
+This mod is a belts-only GPLv3 fork/adaptation of **Bulk Upgrade** (from **MassUpgrade**).
 
-## Unlocking the tool
+- **MassUpgrade** by MarcioHuser — original mass-upgrade concept, logistics selection, and hologram-based upgrade flow
+- **Bulk Upgrade** by TazzVinnie — SML 3.12 fork/port with connected belt/lift/pipe traversal, equipable tool, pure Slate upgrade popup, hologram commit path, and conveyor-chain safety work
 
-Normal progression:
+Full license and third-party notices are in `LICENSE` and `NOTICE.md`.
 
-1. Research/purchase the **Belt Upgrade Tool** schematic.
-2. Craft the tool in the **Equipment Workshop**.
-3. Put it in a hand equipment slot.
+## Build
 
-Development fallback commands:
-
-- `/beltupgrade unlock` — grants the schematic.
-- `/beltupgrade give` — adds the tool to your inventory or hand slot.
-
-The command alias `/beltup` also works.
-
-## Scope and limitations
-
-- **Belts only.** Lifts, pipelines, pumps, storage, wires, and power poles are intentionally not targetable.
-- Connected traversal stops at machines and storage. Only splitters and mergers continue a run.
-- The upgrade is designed for single-player. Multiplayer and dedicated-server behaviour is not claimed.
-- Always back up saves before bulk-editing an important factory.
-- Up to 1000 belts are processed per click.
-
-## Source layout
-
-- `BeltUpgrade.uplugin` — SML plugin descriptor.
-- `Source/BeltUpgrade` — C++ runtime module.
-  - `BeltUpgradeEquipment.*` — tool, targeting, popup launch, request creation.
-  - `BeltUpgradePlanner.*` — connected-run BFS and eligibility.
-  - `Adapters/BeltUpgradeLogisticsAdapters.*` — belt classification and splitter/merger traversal.
-  - `BeltUpgradeExecutor.*` — hologram upgrade, material charge/refund, reconnection.
-  - `BeltUpgradeMassUpgradePopup.*` — pure C++ Slate popup.
-  - `BeltUpgradeContent.*` — tool recipe, schematic, and icons.
-- `Content` — tool mesh and icon assets inherited from the GPL upstream projects.
-- `Config` — SML and access-transformer settings.
-
-## Attribution and license
-
-Belt Upgrade is a derivative of **Bulk Upgrade** by TazzVinnie, which is a GPLv3 fork/port of **MassUpgrade** by MarcioHuser. The vanilla-cost accounting follows the approach used by MassUpgrade.
-
-This adaptation is distributed under **GPLv3**. See `LICENSE` and `NOTICE.md`.
+- Compiles with UE 5.6.1-CSS and SML 3.12.1 toolchain
+- CI: GitHub Actions on self-hosted Arch Linux runner, `PackagePlugin` produces `BeltUpgrade-Windows.zip`
+- Editor: `Build.sh FactoryEditor Linux Development`; Package: `RunUAT.sh PackagePlugin -dlcname=BeltUpgrade -merge -build -clientconfig=Shipping -platform=Win64 -nocompileeditor -installed`
