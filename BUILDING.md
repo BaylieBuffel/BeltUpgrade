@@ -1,13 +1,12 @@
 # Building Belt Upgrade
 
-This is source-only. The mod must be compiled and packaged with the Satisfactory modding toolchain on Windows.
+This is a source-only mod. It can be compiled on Windows with Visual Studio, or on Linux by cross-compiling the Windows target with MSVC running under Wine. A ready-made GitHub Actions workflow is included for the latter.
 
 ## Toolchain
 
 The SML 3.12.x toolchain requires:
 
-- Windows 10/11
-- Visual Studio 2022 with the **Game development with C++** workload
+- Visual Studio 2022 with the **Game development with C++** workload (or MSVC 17.8 via `msvc-wine` on Linux)
 - The custom Satisfactory Unreal Engine **5.6.1-CSS**
 - The matching Clang toolchain (`v25 clang-18.1.0-based` for SML 3.12)
 - Wwise **2025.1.6.9117**, integrated into the starter project
@@ -61,7 +60,7 @@ If compilation fails, open the Output window and fix the first C++ error; later 
 4. Find **Belt Upgrade (BeltUpgrade)** in the mod list.
 5. Press **Alpakit!** next to it.
 
-Alpakit produces a `.smod` package. Install it with the Satisfactory Mod Manager, or let Alpakit copy it into the game's `Mods` directory.
+Alpakit produces a `.zip` mod package (the file you upload to the Satisfactory Mod Repository). Install it with the Satisfactory Mod Manager, or let Alpakit copy the unpacked mod into the game's `Mods` directory.
 
 For a release package, use **Alpakit Release** and build the Windows target.
 
@@ -76,11 +75,23 @@ For a release package, use **Alpakit Release** and build the Windows target.
 
 ## Linux
 
-The community has a Linux modding setup, but it requires the custom Unreal Engine and a Windows cross-compile toolchain (MSVC via Wine). It is not a simple native Linux build:
+A Linux build needs the custom Unreal Engine plus a Windows cross-compile toolchain (MSVC via Wine). This is not a simple native Linux build:
 
 <https://docs.ficsit.app/satisfactory-modding/latest/Development/Linux/LinuxSetup.html>
 
-This source folder was prepared on Linux and has not been compiled here.
+### Included CI
+
+`.github/workflows/build.yml` runs on a self-hosted Arch Linux runner and does the whole pipeline headlessly:
+
+1. Cleans the build directory (defaults to `/home/baylie/ci-work`; **do not** use `/tmp` if it is a small tmpfs, because the Win64 intermediate files are tens of GB).
+2. Clones the SML 3.12.1 starter project.
+3. Copies this repo into `Mods/BeltUpgrade`.
+4. Downloads and integrates Wwise `2025.1.6.9117` (`Wwise_SDK_VERSION`) with integration `2025.1.6.4248` (`Wwise_INTEGRATION_VERSION`).
+5. Builds `FactoryEditor` (Linux Development).
+6. Packages the Windows mod with `RunUAT.sh ... PackagePlugin -dlcname=BeltUpgrade -merge -build -clientconfig=Shipping -platform=Win64 -nocompileeditor -installed`.
+7. Uploads `Saved/ArchivedPlugins/BeltUpgrade/BeltUpgrade.zip` as a workflow artifact, and attaches it to a GitHub Release when a `v*` tag is pushed.
+
+Required runner prerequisites: Wine 11+, MSVC 17.8 via `msvc-wine`, the custom UE `5.6.1-CSS` at `~/Programs/UnrealEngineCSS`, and `wwise-cli` on `PATH`. Wwise credentials come from the `WWISE_EMAIL` and `WWISE_PASSWORD` repository secrets.
 
 ## Common problems
 

@@ -33,8 +33,14 @@ jobs:
     timeout-minutes: 90
 
     steps:
-      # --- Clean workspace from previous runs (self-hosted runner reuses workspace) ---
-      - name: Clean workspace and build dir
+      # --- Check out this repository into $GITHUB_WORKSPACE ---
+      - name: Checkout BeltUpgrade
+        uses: actions/checkout@v4
+        with:
+          clean: true
+
+      # --- Clean build directory from previous runs (self-hosted runner reuses it) ---
+      - name: Clean build dir
         run: |
           rm -rf "$GITHUB_WORKSPACE/StarterProject" 2>/dev/null || true
           rm -rf ${{ env.WORK_DIR }}
