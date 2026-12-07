@@ -1,4 +1,4 @@
-# Belt Upgrade 1.0.0
+# Belt Upgrade 1.0.1
 
 ## Summary
 
@@ -25,6 +25,15 @@ A belts-only adaptation of Bulk Upgrade/MassUpgrade for Satisfactory 1.2.5.x and
 - Single-player is the intended path. Multiplayer and dedicated servers are not claimed.
 - Back up saves before bulk-editing an important factory.
 - This source tree compiles and packages against the SML 3.12.1 toolchain (verified by the included Linux CI), but it has not been runtime-tested in-game by the maintainer of this adaptation.
+
+## Changelog
+
+### 1.0.1
+- Added **Use Dimensional Depot** toggle in the upgrade popup
+- Whole-run affordability check now counts inventory + Dimensional Depot items
+- `PayCost` withdraws missing materials from the depot when enabled
+- `CanAffordCost` error messages show combined inventory/depot counts
+- Popup status line surfaces the block reason (missing item + counts) above the Upgrade button
 
 ## Attribution
 
