@@ -116,38 +116,40 @@ jobs:
         run: |
           $UE_DIR/Engine/Build/BatchFiles/Linux/Build.sh FactoryEditor Linux Development -project="/tmp/work/StarterProject/FactoryGame.uproject"
 
-      # --- Package Mod with Alpakit (Windows target) ---
+      # --- Package Mod (Alpakit Release via RunUAT PackagePlugin) ---
+      # Produces Saved/ArchivedPlugins/<ModName>/<ModName>.zip (multi-target, merged)
       - name: Package BeltUpgrade with Alpakit
         run: |
-          # Increase file descriptor limit for paking
+          # Default is infinity (2^30), and zen (called during packing) tries to raise the
+          # current limit to that, which fails because it exceeds fs.nr_open. Use a sane value.
           ulimit -n 1048576
 
-          # Run Alpakit headless to package the mod for Windows
-          $UE_DIR/Engine/Binaries/Linux/UnrealEditor \
-            "/tmp/work/StarterProject/FactoryGame.uproject" \
-            -run=Alpakit \
-            -AlpakitMode=Release \
-            -AlpakitTargetPlatform=Win64 \
-            -AlpakitModName="${{ env.MOD_NAME }}" \
-            -AlpakitOutputDir="/tmp/work/StarterProject/Saved/ArchivedPlugins" \
-            -NoShaderCompile \
-            -nocompile \
-            -nullrhi
+          "$UE_DIR/Engine/Build/BatchFiles/RunUAT.sh" \
+            -ScriptsForProject="/tmp/work/StarterProject/FactoryGame.uproject" \
+            PackagePlugin \
+            -Project="/tmp/work/StarterProject/FactoryGame.uproject" \
+            -dlcname="${{ env.MOD_NAME }}" \
+            -merge \
+            -build \
+            -clientconfig=Shipping \
+            -platform=Win64 \
+            -nocompileeditor \
+            -installed
 
       # --- Upload artifact ---
-      - name: Upload .smod artifact
+      - name: Upload mod package artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.MOD_NAME }}-${{ github.ref_name }}
-          path: /tmp/work/StarterProject/Saved/ArchivedPlugins/${{ env.MOD_NAME }}/*.smod
+          path: /tmp/work/StarterProject/Saved/ArchivedPlugins/${{ env.MOD_NAME }}/*.zip
           retention-days: 30
 
-      # --- Optional: Create GitHub Release with .smod ---
+      # --- Optional: Create GitHub Release with mod package ---
       - name: Create Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v1
         with:
-          files: /tmp/work/StarterProject/Saved/ArchivedPlugins/${{ env.MOD_NAME }}/*.smod
+          files: /tmp/work/StarterProject/Saved/ArchivedPlugins/${{ env.MOD_NAME }}/*.zip
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ github.token }}
