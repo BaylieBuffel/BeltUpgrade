@@ -16,12 +16,15 @@
 #include "Equipment/FGBuildGun.h"
 #include "Equipment/FGBuildGunBuild.h"
 #include "FGBuildableSubsystem.h"
+#include "FGCentralStorageSubsystem.h"
 #include "FGConstructDisqualifier.h"
 #include "FGCrate.h"
 #include "FGDismantleInterface.h"
 #include "FGFactoryConnectionComponent.h"
 #include "FGInventoryComponent.h"
+#include "FGInventoryLibrary.h"
 #include "FGItemPickup_Spawnable.h"
+#include "FGPlayerState.h"
 #include "FGPipeConnectionComponent.h"
 #include "FGPowerConnectionComponent.h"
 #include "Hologram/FGConveyorBeltHologram.h"
@@ -712,7 +715,12 @@ TArray<FItemAmount> EstimateUpgradeCost(const AFGBuildable* SourceBuildable, TSu
 	return Cost;
 }
 
-bool CanAffordCost(UFGInventoryComponent* Inventory, const TArray<FItemAmount>& Cost, FText& OutMissing)
+bool CanAffordCost(
+	UFGInventoryComponent* Inventory,
+	const TArray<FItemAmount>& Cost,
+	bool bUseDimensionalDepot,
+	AFGCentralStorageSubsystem* CentralStorage,
+	FText& OutMissing)
 {
 	if (!IsValid(Inventory))
 	{
@@ -720,6 +728,7 @@ bool CanAffordCost(UFGInventoryComponent* Inventory, const TArray<FItemAmount>& 
 		return false;
 	}
 
+	const bool bCanUseDepot = bUseDimensionalDepot && IsValid(CentralStorage);
 	for (const FItemAmount& ItemAmount : Cost)
 	{
 		if (!ItemAmount.ItemClass || ItemAmount.Amount <= 0)
@@ -727,15 +736,26 @@ bool CanAffordCost(UFGInventoryComponent* Inventory, const TArray<FItemAmount>& 
 			continue;
 		}
 
-		const int32 Have = Inventory->GetNumItems(ItemAmount.ItemClass);
+		const int32 InInventory = Inventory->GetNumItems(ItemAmount.ItemClass);
+		const int32 InDepot = bCanUseDepot ? CentralStorage->GetNumItemsFromCentralStorage(ItemAmount.ItemClass) : 0;
+		const int32 Have = InInventory + InDepot;
 		if (Have < ItemAmount.Amount)
 		{
-			OutMissing = FText::Format(
-				LOCTEXT("MissingCost", "Need {0} more {1} ({2}/{3})."),
-				FText::AsNumber(ItemAmount.Amount - Have),
-				UFGItemDescriptor::GetItemName(ItemAmount.ItemClass),
-				FText::AsNumber(Have),
-				FText::AsNumber(ItemAmount.Amount));
+			OutMissing = bCanUseDepot
+				? FText::Format(
+					LOCTEXT("MissingCostWithDepot", "Need {0} more {1} ({2}/{3}; {4} in inventory, {5} in the Dimensional Depot)."),
+					FText::AsNumber(ItemAmount.Amount - Have),
+					UFGItemDescriptor::GetItemName(ItemAmount.ItemClass),
+					FText::AsNumber(Have),
+					FText::AsNumber(ItemAmount.Amount),
+					FText::AsNumber(InInventory),
+					FText::AsNumber(InDepot))
+				: FText::Format(
+					LOCTEXT("MissingCost", "Need {0} more {1} ({2}/{3})."),
+					FText::AsNumber(ItemAmount.Amount - Have),
+					UFGItemDescriptor::GetItemName(ItemAmount.ItemClass),
+					FText::AsNumber(Have),
+					FText::AsNumber(ItemAmount.Amount));
 			return false;
 		}
 	}
@@ -743,16 +763,36 @@ bool CanAffordCost(UFGInventoryComponent* Inventory, const TArray<FItemAmount>& 
 	return true;
 }
 
-void PayCost(UFGInventoryComponent* Inventory, const TArray<FItemAmount>& Cost)
+void PayCost(
+	UFGInventoryComponent* Inventory,
+	const TArray<FItemAmount>& Cost,
+	bool bUseDimensionalDepot,
+	AFGCentralStorageSubsystem* CentralStorage,
+	bool bTakeFromInventoryFirst)
 {
 	if (!IsValid(Inventory))
 	{
 		return;
 	}
 
+	const bool bCanUseDepot = bUseDimensionalDepot && IsValid(CentralStorage);
 	for (const FItemAmount& ItemAmount : Cost)
 	{
-		if (ItemAmount.ItemClass && ItemAmount.Amount > 0)
+		if (!ItemAmount.ItemClass || ItemAmount.Amount <= 0)
+		{
+			continue;
+		}
+
+		if (bCanUseDepot)
+		{
+			UFGInventoryLibrary::GrabItemsFromInventoryAndCentralStorage(
+				Inventory,
+				CentralStorage,
+				bTakeFromInventoryFirst,
+				ItemAmount.ItemClass,
+				ItemAmount.Amount);
+		}
+		else
 		{
 			Inventory->Remove(ItemAmount.ItemClass, ItemAmount.Amount);
 		}
@@ -1146,7 +1186,11 @@ int32 UBeltUpgradeExecutor::SanitizeConveyorChainActorForPostLoad(AFGConveyorCha
 	return ChangeCount;
 }
 
-bool UBeltUpgradeExecutor::CommitWithHologramPath(AFGCharacterPlayer* Player, FBeltUpgradePreviewRow& Row, FText& OutFailure)
+bool UBeltUpgradeExecutor::CommitWithHologramPath(
+	AFGCharacterPlayer* Player,
+	FBeltUpgradePreviewRow& Row,
+	const FBeltUpgradeCommitOptions& Options,
+	FText& OutFailure)
 {
 	if (!IsValid(Player))
 	{
@@ -1282,6 +1326,9 @@ bool UBeltUpgradeExecutor::CommitWithHologramPath(AFGCharacterPlayer* Player, FB
 	// upgrade: recipe ingredients scaled by the belt's length multiplier.
 	UFGInventoryComponent* Inventory = Player->GetInventory();
 	const bool bNoBuildCost = IsValid(Inventory) && Inventory->GetNoBuildCost();
+	AFGCentralStorageSubsystem* CentralStorage = AFGCentralStorageSubsystem::Get(Player->GetWorld());
+	AFGPlayerState* PlayerState = Player->GetPlayerState<AFGPlayerState>();
+	const bool bTakeFromInventoryFirst = PlayerState ? PlayerState->GetTakeFromInventoryBeforeCentralStorage() : true;
 
 	TArray<FItemAmount> PaidCost;
 	TArray<FInventoryStack> RefundStacks;
@@ -1303,11 +1350,11 @@ bool UBeltUpgradeExecutor::CommitWithHologramPath(AFGCharacterPlayer* Player, FB
 		}
 
 		FText CostFailure;
-		if (!CanAffordCost(Inventory, PaidCost, CostFailure))
+		if (!CanAffordCost(Inventory, PaidCost, Options.bUseDimensionalDepot, CentralStorage, CostFailure))
 		{
 			return FailWithHologram(CostFailure);
 		}
-		PayCost(Inventory, PaidCost);
+		PayCost(Inventory, PaidCost, Options.bUseDimensionalDepot, CentralStorage, bTakeFromInventoryFirst);
 
 		// Capture the recipe refund before Upgrade_Implementation touches the
 		// source belt. Inventory returns are deliberately excluded: vanilla
@@ -1589,7 +1636,8 @@ FBeltUpgradeCommitReport UBeltUpgradeExecutor::CommitPlan(UObject* WorldContextO
 		}
 
 		FText MissingCost;
-		if (!CanAffordCost(Player->GetInventory(), TotalEstimatedCost, MissingCost))
+		AFGCentralStorageSubsystem* CentralStorage = AFGCentralStorageSubsystem::Get(Player->GetWorld());
+		if (!CanAffordCost(Player->GetInventory(), TotalEstimatedCost, Options.bUseDimensionalDepot, CentralStorage, MissingCost))
 		{
 			Report.Messages.Add(FText::Format(
 				LOCTEXT("CannotAffordWholeRun", "Not enough materials to upgrade the whole connected run. {0}"),
@@ -1628,7 +1676,7 @@ FBeltUpgradeCommitReport UBeltUpgradeExecutor::CommitPlan(UObject* WorldContextO
 		FText FailureReason;
 		const bool bCommitted = IsManualSpawnFamily(RowPtr->Family)
 			? UBeltUpgradeExecutor::CommitWithManualSpawnPath(Player, *RowPtr, FailureReason)
-			: UBeltUpgradeExecutor::CommitWithHologramPath(Player, *RowPtr, FailureReason);
+			: UBeltUpgradeExecutor::CommitWithHologramPath(Player, *RowPtr, Options, FailureReason);
 
 		if (bCommitted)
 		{

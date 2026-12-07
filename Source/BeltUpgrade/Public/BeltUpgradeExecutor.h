@@ -21,7 +21,7 @@ public:
 	static int32 SanitizeConveyorChainActorForPostLoad(AFGConveyorChainActor* ChainActor, const TCHAR* Context, bool& bOutShouldSkipVanillaPostLoad);
 
 private:
-	static bool CommitWithHologramPath(AFGCharacterPlayer* Player, FBeltUpgradePreviewRow& Row, FText& OutFailure);
+	static bool CommitWithHologramPath(AFGCharacterPlayer* Player, FBeltUpgradePreviewRow& Row, const FBeltUpgradeCommitOptions& Options, FText& OutFailure);
 	static bool CommitWithManualSpawnPath(AFGCharacterPlayer* Player, FBeltUpgradePreviewRow& Row, FText& OutFailure);
 	static bool ConveyorSegmentBelongsToDifferentValidChain(const AFGConveyorChainActor* ExpectedChainActor, AFGBuildableConveyorBase* Conveyor);
 	static bool ConveyorChainNeedsStructuralRescue(AFGConveyorChainActor* ChainActor);

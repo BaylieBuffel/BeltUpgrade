@@ -830,6 +830,7 @@ FReply ABeltUpgradeEquipment::UpgradeSelectedRequest(const FBeltUpgradeRequest& 
 	Options.ExecutionProfile = Request.ExecutionProfile;
 	Options.bAcknowledgeLocalSaveBackup = true;
 	Options.bAllowUnverifiedWorldMutation = true;
+	Options.bUseDimensionalDepot = Request.bUseDimensionalDepot;
 	Options.MaxOperationsPerCall = Request.MaxOperations;
 
 	const FBeltUpgradeCommitReport Report = UBeltUpgradeExecutor::CommitPlan(this, Character, Plan, Options);
@@ -848,19 +849,32 @@ FReply ABeltUpgradeEquipment::UpgradeSelectedRequest(const FBeltUpgradeRequest& 
 		}
 	}
 
-	const FText Summary = Report.CommittedCount == 0 && Report.FailedCount > 0 && !FirstFailure.IsEmpty()
-		? FText::Format(
+	FText Summary;
+	if (Report.CommittedCount == 0 && Report.AttemptedCount == 0 && Report.Messages.Num() > 0)
+	{
+		// Preflight blocks (for example "not enough materials for the whole
+		// run") never attempt a row, so surface the actual reason instead of
+		// the generic attempted/committed counters.
+		Summary = FText::Format(LOCTEXT("CommitReportBlocked", "Upgrade blocked: {0}"), Report.Messages.Last());
+	}
+	else if (Report.CommittedCount == 0 && Report.FailedCount > 0 && !FirstFailure.IsEmpty())
+	{
+		Summary = FText::Format(
 			LOCTEXT("CommitReportNoChangesWithFailure", "Upgrade line: no world changes; attempted {0}, failed {1}, skipped {2}. First failure: {3}"),
 			FText::AsNumber(Report.AttemptedCount),
 			FText::AsNumber(Report.FailedCount),
 			FText::AsNumber(Report.SkippedCount),
-			FirstFailure)
-		: FText::Format(
+			FirstFailure);
+	}
+	else
+	{
+		Summary = FText::Format(
 			LOCTEXT("CommitReportSummary", "Upgrade line: attempted {0}, committed {1}, failed {2}, skipped {3}."),
 			FText::AsNumber(Report.AttemptedCount),
 			FText::AsNumber(Report.CommittedCount),
 			FText::AsNumber(Report.FailedCount),
 			FText::AsNumber(Report.SkippedCount));
+	}
 	SetPopupStatus(Summary);
 	SendLocalStatusMessage(Summary.ToString());
 
@@ -887,6 +901,7 @@ FBeltUpgradeRequest ABeltUpgradeEquipment::MakeRequest(TSubclassOf<UFGRecipe> Ta
 	Request.CostPolicy = EBeltUpgradeCostPolicy::VerifiedVanillaCost;
 	Request.bAllowConnectedScope = Scope != EBeltUpgradeScope::Single;
 	Request.bCrossConveyorAttachments = true;
+	Request.bUseDimensionalDepot = true;
 	Request.bAllowConveyorBelts = true;
 	Request.bAllowConveyorLifts = false;
 	Request.bAllowPipelines = false;

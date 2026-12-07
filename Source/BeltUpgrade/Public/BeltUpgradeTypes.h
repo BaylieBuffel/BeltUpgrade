@@ -159,6 +159,10 @@ struct BELTUPGRADE_API FBeltUpgradeRequest
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "BeltUpgrade")
 	bool bEstimateCosts = true;
 
+	/** Also count and take materials from the Dimensional Depot (central storage), respecting the player's inventory/depot order preference. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "BeltUpgrade")
+	bool bUseDimensionalDepot = true;
+
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "BeltUpgrade")
 	TArray<TSubclassOf<UFGBuildDescriptor>> ExcludedBuildDescriptors;
 };
@@ -360,6 +364,10 @@ struct BELTUPGRADE_API FBeltUpgradeCommitOptions
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "BeltUpgrade")
 	bool bAllowUnverifiedWorldMutation = true;
+
+	/** Also count and take materials from the Dimensional Depot (central storage). */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "BeltUpgrade")
+	bool bUseDimensionalDepot = true;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "BeltUpgrade", meta = (ClampMin = "1", ClampMax = "1000"))
 	int32 MaxOperationsPerCall = 25;

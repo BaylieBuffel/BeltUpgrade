@@ -71,6 +71,7 @@ For a release package, use **Alpakit Release** and build the Windows target.
 3. Equip the tool in a hand slot.
 4. Aim at a belt, open the popup, choose a target mark, and upgrade a short run first.
 5. Check materials in the inventory before and after the upgrade.
+6. Toggle **Use Dimensional Depot** off and on; with it on, a short inventory should be covered by uploaded depot items.
 6. Check that splitters/mergers remain connected and that items continue moving.
 
 ## Linux
@@ -100,3 +101,4 @@ Required runner prerequisites: Wine 11+, MSVC 17.8 via `msvc-wine`, the custom U
 - **Access transformer errors** — `Config/AccessTransformers.ini` must ship with the plugin. It grants the executor access to the conveyor hologram/chain members used by the upgrade path.
 - **SML version mismatch** — the plugin requires `SML ^3.12.1` and game CL `>= 520140`.
 - **Materials vanished / not charged** — check the log for `BeltUpgrade` cost messages and confirm the player is not in `No build cost` mode.
+- **Upgrade button seems to do nothing** — read the status line directly above the button. The run is priced with the full vanilla target cost before the first belt is touched; if the inventory cannot cover the whole run, nothing is upgraded and the status line names the missing item and amount. Select a lower belt mark, gather the missing materials, or enable **Use Dimensional Depot** so uploaded materials count. The same reason is logged as `Commit message:` in `FactoryGame.log`.

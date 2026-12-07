@@ -42,6 +42,7 @@ const FName TogglePowerPoleWalls(TEXT("PowerPoleWalls"));
 const FName TogglePowerPoleWallDoubles(TEXT("PowerPoleWallDoubles"));
 const FName TogglePowerTowers(TEXT("PowerTowers"));
 const FName ToggleCrossAttachments(TEXT("CrossAttachments"));
+const FName ToggleDimensionalDepot(TEXT("DimensionalDepot"));
 constexpr int32 MaxRenderedProductionRows = 80;
 
 FLinearColor WindowBackground()
@@ -191,12 +192,14 @@ void UBeltUpgradeMassUpgradePopup::Configure(
 		FunctionToggles.Add(ToggleLifts, false);
 		FunctionToggles.Add(ToggleStorage, false);
 		FunctionToggles.Add(ToggleCrossAttachments, true);
+		FunctionToggles.Add(ToggleDimensionalDepot, true);
 		break;
 	case EBeltUpgradeFamily::Pipeline:
 	case EBeltUpgradeFamily::PipelinePump:
 		FunctionToggles.Add(TogglePipelines, true);
 		FunctionToggles.Add(TogglePumps, true);
 		FunctionToggles.Add(ToggleCrossAttachments, true);
+		FunctionToggles.Add(ToggleDimensionalDepot, true);
 		break;
 	case EBeltUpgradeFamily::Wire:
 	case EBeltUpgradeFamily::PowerPole:
@@ -209,6 +212,7 @@ void UBeltUpgradeMassUpgradePopup::Configure(
 		FunctionToggles.Add(TogglePowerPoleWallDoubles, Family == EBeltUpgradeFamily::PowerPoleWallDouble);
 		FunctionToggles.Add(TogglePowerTowers, Family == EBeltUpgradeFamily::PowerTower);
 		FunctionToggles.Add(ToggleCrossAttachments, true);
+		FunctionToggles.Add(ToggleDimensionalDepot, true);
 		break;
 	case EBeltUpgradeFamily::Unknown:
 	default:
@@ -857,22 +861,38 @@ TSharedRef<SWidget> UBeltUpgradeMassUpgradePopup::MakeSelectedFamilyWidget(EBelt
 
 TSharedRef<SWidget> UBeltUpgradeMassUpgradePopup::MakeCrossAttachmentsToggle()
 {
-	return SNew(SCheckBox)
-	.IsChecked_Lambda([this]()
+	auto MakeToggle = [this](FName ToggleName, const FText& Label) -> TSharedRef<SWidget>
 	{
-		return GetFunctionToggleState(ToggleCrossAttachments);
-	})
-	.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
-	{
-		HandleFunctionToggleChanged(NewState, ToggleCrossAttachments);
-	})
+		return SNew(SCheckBox)
+		.IsChecked_Lambda([this, ToggleName]()
+		{
+			return GetFunctionToggleState(ToggleName);
+		})
+		.OnCheckStateChanged_Lambda([this, ToggleName](ECheckBoxState NewState)
+		{
+			HandleFunctionToggleChanged(NewState, ToggleName);
+		})
+		[
+			SNew(STextBlock)
+			.Text(Label)
+			.Font(MassUpgradeFont(TEXT("Bold"), 30))
+			.ColorAndOpacity(GetPanelTextColor())
+			.ShadowOffset(FVector2D(1.0f, 1.0f))
+			.ShadowColorAndOpacity(FLinearColor::Black)
+		];
+	};
+
+	return SNew(SHorizontalBox)
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.Padding(0.0f, 0.0f, 42.0f, 0.0f)
 	[
-		SNew(STextBlock)
-		.Text(LOCTEXT("CrossAttachmentsToggle", "Cross splitters & mergers"))
-		.Font(MassUpgradeFont(TEXT("Bold"), 30))
-		.ColorAndOpacity(GetPanelTextColor())
-		.ShadowOffset(FVector2D(1.0f, 1.0f))
-		.ShadowColorAndOpacity(FLinearColor::Black)
+		MakeToggle(ToggleCrossAttachments, LOCTEXT("CrossAttachmentsToggle", "Cross splitters & mergers"))
+	]
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	[
+		MakeToggle(ToggleDimensionalDepot, LOCTEXT("DimensionalDepotToggle", "Use Dimensional Depot"))
 	];
 }
 
@@ -955,35 +975,54 @@ TSharedRef<SWidget> UBeltUpgradeMassUpgradePopup::MakeProductionRowsPanel()
 
 TSharedRef<SWidget> UBeltUpgradeMassUpgradePopup::MakeUpgradeFooter()
 {
-	return SNew(SHorizontalBox)
-	+ SHorizontalBox::Slot()
-	.FillWidth(1.0f)
+	return SNew(SVerticalBox)
+	+ SVerticalBox::Slot()
+	.AutoHeight()
+	.HAlign(HAlign_Fill)
+	.Padding(0.0f, 0.0f, 0.0f, 12.0f)
 	[
-		SNew(SSpacer)
+		SAssignNew(StatusTextBlock, STextBlock)
+		.Text(CurrentStatusText)
+		.Font(MassUpgradeFont(TEXT("Bold"), 26))
+		.ColorAndOpacity(FSlateColor(FLinearColor(0.92f, 0.78f, 0.35f)))
+		.Justification(ETextJustify::Center)
+		.AutoWrapText(true)
+		.ShadowOffset(FVector2D(1.0f, 1.0f))
+		.ShadowColorAndOpacity(FLinearColor::Black)
 	]
-	+ SHorizontalBox::Slot()
-	.AutoWidth()
-	.HAlign(HAlign_Center)
+	+ SVerticalBox::Slot()
+	.AutoHeight()
 	[
-		SNew(SButton)
-		.ContentPadding(FMargin(58.0f, 13.0f))
-		.ButtonColorAndOpacity(FSlateColor(FLinearColor(0.92f, 0.94f, 0.97f, 1.0f)))
-		.OnClicked_Lambda([this]()
-		{
-			return HandleUpgradeClicked();
-		})
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.0f)
 		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("UpgradeButton", "Upgrade"))
-			.Font(MassUpgradeFont(TEXT("Bold"), 30))
-			.ColorAndOpacity(FSlateColor(FLinearColor::Black))
-			.ShadowOffset(FVector2D::ZeroVector)
+			SNew(SSpacer)
 		]
-	]
-	+ SHorizontalBox::Slot()
-	.FillWidth(1.0f)
-	[
-		SNew(SSpacer)
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.HAlign(HAlign_Center)
+		[
+			SNew(SButton)
+			.ContentPadding(FMargin(58.0f, 13.0f))
+			.ButtonColorAndOpacity(FSlateColor(FLinearColor(0.92f, 0.94f, 0.97f, 1.0f)))
+			.OnClicked_Lambda([this]()
+			{
+				return HandleUpgradeClicked();
+			})
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("UpgradeButton", "Upgrade"))
+				.Font(MassUpgradeFont(TEXT("Bold"), 30))
+				.ColorAndOpacity(FSlateColor(FLinearColor::Black))
+				.ShadowOffset(FVector2D::ZeroVector)
+			]
+		]
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.0f)
+		[
+			SNew(SSpacer)
+		]
 	];
 }
 
@@ -1265,6 +1304,7 @@ FBeltUpgradeRequest UBeltUpgradeMassUpgradePopup::BuildRequestFromSelections(EBe
 	Request.CostPolicy = EBeltUpgradeCostPolicy::VerifiedVanillaCost;
 	Request.bAllowConnectedScope = Scope != EBeltUpgradeScope::Single;
 	Request.bCrossConveyorAttachments = FunctionToggles.FindRef(ToggleCrossAttachments);
+	Request.bUseDimensionalDepot = FunctionToggles.FindRef(ToggleDimensionalDepot);
 	Request.bAllowConveyorBelts = true;
 	Request.bAllowConveyorLifts = false;
 	Request.bAllowPipelines = false;

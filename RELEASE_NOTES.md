@@ -14,6 +14,8 @@ A belts-only adaptation of Bulk Upgrade/MassUpgrade for Satisfactory 1.2.5.x and
 - Charges the vanilla, length-scaled belt cost.
 - Refunds the old belt after a successful upgrade.
 - Checks the whole run's affordability before touching the first belt.
+- Optionally takes missing upgrade materials from the Dimensional Depot (toggle in the popup), respecting the player's inventory/depot order preference.
+- Shows the block reason (for example, the missing item and amount, with inventory/depot counts) in the popup status line above the Upgrade button.
 - Respects `No build cost` mode.
 - Handles up to 1000 belts per click.
 - `/beltupgrade unlock` and `/beltupgrade give` development commands, alias `/beltup`.
