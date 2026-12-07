@@ -160,6 +160,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ env.WORK_DIR }}/StarterProject/Saved/ArchivedPlugins/${{ env.MOD_NAME }}/*.zip
-          generate_release_notes: true
+          body_path: RELEASE_NOTES.md
         env:
           GITHUB_TOKEN: ${{ github.token }}
