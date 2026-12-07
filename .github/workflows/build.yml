@@ -21,6 +21,9 @@ env:
   MOD_NAME: "BeltUpgrade"
   STARTER_PROJECT_REPO: "satisfactorymodding/SatisfactoryModLoader"
   STARTER_PROJECT_REF: "v3.12.1"
+  # Build workspace on disk (NOT /tmp: this runner mounts /tmp as a 16 GB tmpfs,
+  # which is too small for the UE Win64 cross-compile intermediate files).
+  WORK_DIR: "/home/baylie/ci-work"
 
 jobs:
   build:
@@ -31,11 +34,13 @@ jobs:
 
     steps:
       # --- Clean workspace from previous runs (self-hosted runner reuses workspace) ---
-      - name: Clean workspace and /tmp/work
+      - name: Clean workspace and build dir
         run: |
           rm -rf "$GITHUB_WORKSPACE/StarterProject" 2>/dev/null || true
-          rm -rf /tmp/work
-          mkdir -p /tmp/work
+          rm -rf ${{ env.WORK_DIR }}
+          mkdir -p ${{ env.WORK_DIR }}
+          # Reclaim any leftover tmpfs usage from older runs that used /tmp/work
+          rm -rf /tmp/work 2>/dev/null || true
 
       # --- Use pre-installed toolchain (Arch self-hosted) ---
       - name: Setup pre-installed toolchain
@@ -71,14 +76,14 @@ jobs:
       # Check out directly to /tmp to avoid nesting inside BeltUpgrade repo
       - name: Clone SML Starter Project
         run: |
-          mkdir -p /tmp/work
+          mkdir -p ${{ env.WORK_DIR }}
           git clone --depth 1 --branch ${{ env.STARTER_PROJECT_REF }} \
-            https://github.com/${{ env.STARTER_PROJECT_REPO }}.git /tmp/work/StarterProject
+            https://github.com/${{ env.STARTER_PROJECT_REPO }}.git ${{ env.WORK_DIR }}/StarterProject
 
       # --- Your Mod: copy into starter project's Mods/ ---
       - name: Copy BeltUpgrade into Starter Project
         run: |
-          mkdir -p /tmp/work/StarterProject/Mods
+          mkdir -p ${{ env.WORK_DIR }}/StarterProject/Mods
           # Use rsync, exclude .git and CI files
           rsync -a \
             --exclude='.git' \
@@ -88,7 +93,7 @@ jobs:
             --exclude='README.md' \
             --exclude='RELEASE_NOTES.md' \
             --exclude='NOTICE.md' \
-            "$GITHUB_WORKSPACE/" /tmp/work/StarterProject/Mods/${{ env.MOD_NAME }}/
+            "$GITHUB_WORKSPACE/" ${{ env.WORK_DIR }}/StarterProject/Mods/${{ env.MOD_NAME }}/
 
       # --- Wwise SDK integration (starter project has Authoring project) ---
       - name: Integrate Wwise SDK
@@ -106,7 +111,7 @@ jobs:
             --email "$WWISE_EMAIL" \
             --password "$WWISE_PASSWORD" \
             --integration-version "${{ env.Wwise_INTEGRATION_VERSION }}" \
-            --project "/tmp/work/StarterProject/FactoryGame.uproject"
+            --project "${{ env.WORK_DIR }}/StarterProject/FactoryGame.uproject"
         env:
           WWISE_EMAIL: ${{ secrets.WWISE_EMAIL }}
           WWISE_PASSWORD: ${{ secrets.WWISE_PASSWORD }}
@@ -114,7 +119,7 @@ jobs:
       # --- Build Editor (Development, Linux) ---
       - name: Build FactoryEditor (Development, Linux)
         run: |
-          $UE_DIR/Engine/Build/BatchFiles/Linux/Build.sh FactoryEditor Linux Development -project="/tmp/work/StarterProject/FactoryGame.uproject"
+          $UE_DIR/Engine/Build/BatchFiles/Linux/Build.sh FactoryEditor Linux Development -project="${{ env.WORK_DIR }}/StarterProject/FactoryGame.uproject"
 
       # --- Package Mod (Alpakit Release via RunUAT PackagePlugin) ---
       # Produces Saved/ArchivedPlugins/<ModName>/<ModName>.zip (multi-target, merged)
@@ -125,9 +130,9 @@ jobs:
           ulimit -n 1048576
 
           "$UE_DIR/Engine/Build/BatchFiles/RunUAT.sh" \
-            -ScriptsForProject="/tmp/work/StarterProject/FactoryGame.uproject" \
+            -ScriptsForProject="${{ env.WORK_DIR }}/StarterProject/FactoryGame.uproject" \
             PackagePlugin \
-            -Project="/tmp/work/StarterProject/FactoryGame.uproject" \
+            -Project="${{ env.WORK_DIR }}/StarterProject/FactoryGame.uproject" \
             -dlcname="${{ env.MOD_NAME }}" \
             -merge \
             -build \
@@ -141,7 +146,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.MOD_NAME }}-${{ github.ref_name }}
-          path: /tmp/work/StarterProject/Saved/ArchivedPlugins/${{ env.MOD_NAME }}/*.zip
+          path: ${{ env.WORK_DIR }}/StarterProject/Saved/ArchivedPlugins/${{ env.MOD_NAME }}/*.zip
           retention-days: 30
 
       # --- Optional: Create GitHub Release with mod package ---
@@ -149,7 +154,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v1
         with:
-          files: /tmp/work/StarterProject/Saved/ArchivedPlugins/${{ env.MOD_NAME }}/*.zip
+          files: ${{ env.WORK_DIR }}/StarterProject/Saved/ArchivedPlugins/${{ env.MOD_NAME }}/*.zip
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ github.token }}
