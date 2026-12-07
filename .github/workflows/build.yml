@@ -30,9 +30,10 @@ jobs:
     timeout-minutes: 90
 
     steps:
-      # --- Clean workspace from previous runs ---
-      - name: Clean /tmp/work
+      # --- Clean workspace from previous runs (self-hosted runner reuses workspace) ---
+      - name: Clean workspace and /tmp/work
         run: |
+          rm -rf "$GITHUB_WORKSPACE/StarterProject" 2>/dev/null || true
           rm -rf /tmp/work
           mkdir -p /tmp/work
 
@@ -82,6 +83,7 @@ jobs:
           rsync -a \
             --exclude='.git' \
             --exclude='.github' \
+            --exclude='StarterProject' \
             --exclude='BUILDING.md' \
             --exclude='README.md' \
             --exclude='RELEASE_NOTES.md' \
@@ -92,6 +94,8 @@ jobs:
       - name: Integrate Wwise SDK
         run: |
           wwise-cli download \
+            --email "$WWISE_EMAIL" \
+            --password "$WWISE_PASSWORD" \
             --sdk-version "${{ env.Wwise_SDK_VERSION }}" \
             --filter Packages=SDK \
             --filter DeploymentPlatforms=Windows_vc160 \
@@ -99,6 +103,8 @@ jobs:
             --filter DeploymentPlatforms=Linux \
             --filter DeploymentPlatforms=
           wwise-cli integrate-ue \
+            --email "$WWISE_EMAIL" \
+            --password "$WWISE_PASSWORD" \
             --integration-version "${{ env.Wwise_INTEGRATION_VERSION }}" \
             --project "/tmp/work/StarterProject/FactoryGame.uproject"
         env:
